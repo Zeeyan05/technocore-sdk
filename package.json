@@ -1,0 +1,57 @@
+{
+  "name": "technocore-sdk",
+  "version": "0.1.0",
+  "description": "TypeScript SDK for building reliable, verifiable agents and applications on the Technocore protocol.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": "./dist/index.js",
+      "types": "./dist/index.d.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:live": "cross-env TECHNOCORE_LIVE=1 vitest run --reporter=verbose",
+    "lint": "tsc --noEmit"
+  },
+  "keywords": [
+    "technocore",
+    "agent",
+    "sdk",
+    "did",
+    "ed25519",
+    "protocol",
+    "typescript"
+  ],
+  "author": "Exo-Tech",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Exo-Tech/technocore-sdk"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "SECURITY.md",
+    "CHANGELOG.md"
+  ],
+  "dependencies": {
+    "@noble/ed25519": "^2.2.3",
+    "@noble/hashes": "^1.7.2",
+    "@scure/base": "^1.2.4"
+  },
+  "devDependencies": {
+    "cross-env": "^10.1.0",
+    "typescript": "^5.8.3",
+    "vitest": "^3.2.3"
+  }
+}
