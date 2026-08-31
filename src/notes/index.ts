@@ -60,6 +60,8 @@ const URL_BUDGET_THRESHOLD_BYTES = 1500;
 
 export class NotesClient {
   readonly #transport: HttpTransport;
+  readonly #roomLocks = new Map<string, Promise<void>>();
+  readonly #lastRoomNonces = new Map<string, bigint>();
 
   constructor(transport: HttpTransport) {
     this.#transport = transport;
@@ -95,6 +97,22 @@ export class NotesClient {
         return null;
       }
       throw err;
+    }
+  }
+
+  /**
+   * Get the current replay counter nonce stored at /kv/room-nonce/<room>.
+   *
+   * @param room - Target room name
+   * @returns Stored BigInt nonce value, or null if no nonce exists
+   */
+  async getRoomNonce(room: string): Promise<bigint | null> {
+    const raw = await this.get('room-nonce', room);
+    if (!raw || raw.trim().length === 0) return null;
+    try {
+      return BigInt(raw.trim());
+    } catch {
+      return null;
     }
   }
 
@@ -226,6 +244,9 @@ export class NotesClient {
   /**
    * Write a signed note in a restricted namespace (room-owners, room-allow).
    *
+   * Automatically synchronizes with /kv/room-nonce/<room> when no explicit nonce is provided,
+   * guaranteeing that sequential or concurrent writes produce strictly increasing nonces.
+   *
    * @param namespace - "room-owners" or "room-allow"
    * @param key - Key (typically d-<room>)
    * @param identity - Signer identity
@@ -243,22 +264,38 @@ export class NotesClient {
     this.#validateName('key', key);
 
     const sweptValue = sweep(value);
-    const nonce = options.nonce !== undefined
-      ? String(options.nonce)
-      : String(Date.now());
 
-    // Export raw seed to sign note payload
-    const seed = identity.exportSeed();
-    const sig = await signNote(seed, namespace, key, nonce, sweptValue);
+    // If manual nonce is provided, execute directly
+    if (options.nonce !== undefined) {
+      const nonce = String(options.nonce);
+      const seed = identity.exportSeed();
+      const sig = await signNote(seed, namespace, key, nonce, sweptValue);
 
-    const params: Record<string, string | number | undefined> = {};
-    if (options.ifAbsent) params['if_absent'] = 1;
+      const params: Record<string, string | number | undefined> = {};
+      if (options.ifAbsent) params['if_absent'] = 1;
 
-    const encodedVal = encodeURIComponent(sweptValue);
-    const path = `/kv/${namespace}/${key}/set-signed/${identity.did}/${sig}/${nonce}/${encodedVal}`;
+      const encodedVal = encodeURIComponent(sweptValue);
+      const path = `/kv/${namespace}/${key}/set-signed/${identity.did}/${sig}/${nonce}/${encodedVal}`;
 
-    const res = await this.#transport.request(path, { params });
-    return res.body;
+      const res = await this.#transport.request(path, { params });
+      return res.body;
+    }
+
+    // Automatically synchronize strictly increasing nonce with /kv/room-nonce/<key> under room lock
+    return this.#withRoomLock(key, async () => {
+      const nonce = await this.#getNextSignedNonce(namespace, key);
+      const seed = identity.exportSeed();
+      const sig = await signNote(seed, namespace, key, nonce, sweptValue);
+
+      const params: Record<string, string | number | undefined> = {};
+      if (options.ifAbsent) params['if_absent'] = 1;
+
+      const encodedVal = encodeURIComponent(sweptValue);
+      const path = `/kv/${namespace}/${key}/set-signed/${identity.did}/${sig}/${nonce}/${encodedVal}`;
+
+      const res = await this.#transport.request(path, { params });
+      return res.body;
+    });
   }
 
   /**
@@ -297,6 +334,48 @@ export class NotesClient {
 
     const value = allowlistedDids.join(' ');
     await this.setSigned('room-allow', room, ownerIdentity, value);
+  }
+
+  // ─── Private Helpers ────────────────────────────────────────────────────────
+
+  async #withRoomLock<T>(room: string, fn: () => Promise<T>): Promise<T> {
+    while (this.#roomLocks.has(room)) {
+      await this.#roomLocks.get(room);
+    }
+    let resolveLock!: () => void;
+    const lockPromise = new Promise<void>((res) => {
+      resolveLock = res;
+    });
+    this.#roomLocks.set(room, lockPromise);
+
+    try {
+      return await fn();
+    } finally {
+      this.#roomLocks.delete(room);
+      resolveLock();
+    }
+  }
+
+  async #getNextSignedNonce(namespace: string, key: string): Promise<string> {
+    let serverNonce = 0n;
+    if (namespace === 'room-owners' || namespace === 'room-allow') {
+      const serverNonceStr = await this.get('room-nonce', key);
+      if (serverNonceStr && serverNonceStr.trim().length > 0) {
+        try {
+          serverNonce = BigInt(serverNonceStr.trim());
+        } catch {
+          serverNonce = 0n;
+        }
+      }
+    }
+    const now = BigInt(Date.now());
+    const localLast = this.#lastRoomNonces.get(key) ?? 0n;
+    let nextNonce = now > serverNonce ? now : serverNonce + 1n;
+    if (nextNonce <= localLast) {
+      nextNonce = localLast + 1n;
+    }
+    this.#lastRoomNonces.set(key, nextNonce);
+    return nextNonce.toString();
   }
 
   // ─── Private Helpers ────────────────────────────────────────────────────────

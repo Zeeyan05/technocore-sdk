@@ -24,6 +24,8 @@ import type { TechnocoreMessage } from '../src/types/index.js';
 describe('Signing & Verification', () => {
   // ─── Basic roundtrip ────────────────────────────────────────────────
 
+  // ─── Basic roundtrip ────────────────────────────────────────────────
+
   it('sign → verify roundtrip succeeds', async () => {
     const identity = await Identity.generate();
     const result = await identity.signMessage('lobby', 'hello world');
@@ -33,7 +35,7 @@ describe('Signing & Verification', () => {
       ts: new Date().toISOString(),
       from: identity.did,
       text: result.sweptText,
-      nonce: Number(result.nonce),
+      nonce: result.nonce,
       sig: result.sig,
     };
 
@@ -56,12 +58,97 @@ describe('Signing & Verification', () => {
       ts: '2024-01-01T00:00:00Z',
       from: identity.did,
       text: result.sweptText,
-      nonce: Number(result.nonce),
+      nonce: result.nonce,
       sig: result.sig,
     };
 
     const verification = await verifyMessage('lobby', message);
     expect(verification.valid).toBe(true);
+  });
+
+  // ─── Nonce Precision & 19-Digit Nonce Suite ─────────────────────────
+
+  it('signs and verifies correctly with a normal nonce (5 digits)', async () => {
+    const identity = await Identity.generate();
+    const normalNonce = '12345';
+    const result = await identity.signMessageWithNonce('lobby', normalNonce, 'normal nonce message');
+
+    const message: TechnocoreMessage = {
+      seq: 1,
+      ts: '2026-08-31T12:00:00Z',
+      from: identity.did,
+      text: result.sweptText,
+      nonce: normalNonce,
+      sig: result.sig,
+    };
+
+    const verification = await verifyMessage('lobby', message);
+    expect(verification.valid).toBe(true);
+    expect(verification.signatureValid).toBe(true);
+  });
+
+  it('signs and verifies correctly with a large millisecond nonce (13 digits)', async () => {
+    const identity = await Identity.generate();
+    const largeNonce = '1788172579911';
+    const result = await identity.signMessageWithNonce('lobby', largeNonce, 'large nonce message');
+
+    const message: TechnocoreMessage = {
+      seq: 2,
+      ts: '2026-08-31T12:00:00Z',
+      from: identity.did,
+      text: result.sweptText,
+      nonce: largeNonce,
+      sig: result.sig,
+    };
+
+    const verification = await verifyMessage('lobby', message);
+    expect(verification.valid).toBe(true);
+    expect(verification.signatureValid).toBe(true);
+  });
+
+  it('signs and verifies correctly with an exact 19-digit nonce fixture', async () => {
+    const identity = await Identity.generate();
+    // 19-digit fixture beyond Number.MAX_SAFE_INTEGER (9007199254740991)
+    const nineteenDigitNonce = '9223372036854775807';
+    const result = await identity.signMessageWithNonce('lobby', nineteenDigitNonce, '19-digit nonce payload');
+
+    expect(result.nonce).toBe('9223372036854775807');
+
+    const message: TechnocoreMessage = {
+      seq: 3,
+      ts: '2026-08-31T12:00:00Z',
+      from: identity.did,
+      text: result.sweptText,
+      nonce: nineteenDigitNonce,
+      sig: result.sig,
+    };
+
+    const verification = await verifyMessage('lobby', message);
+    expect(verification.valid).toBe(true);
+    expect(verification.signatureValid).toBe(true);
+  });
+
+  it('modified 19-digit nonce must fail verification (preserving precision of low-order digits)', async () => {
+    const identity = await Identity.generate();
+    // Fixture: 1234567890123456789 (19 digits)
+    const originalNonce = '1234567890123456789';
+    const result = await identity.signMessageWithNonce('lobby', originalNonce, 'critical state payload');
+
+    // Mutate only the last digit (would be lost in JavaScript float Number rounding):
+    const tamperedNonce = '1234567890123456788';
+
+    const message: TechnocoreMessage = {
+      seq: 4,
+      ts: '2026-08-31T12:00:00Z',
+      from: identity.did,
+      text: result.sweptText,
+      nonce: tamperedNonce, // Tampered by 1 in lowest digit
+      sig: result.sig,
+    };
+
+    const verification = await verifyMessage('lobby', message);
+    expect(verification.valid).toBe(false);
+    expect(verification.signatureValid).toBe(false);
   });
 
   // ─── Signature format ───────────────────────────────────────────────
@@ -96,7 +183,7 @@ describe('Signing & Verification', () => {
       ts: '2024-01-01T00:00:00Z',
       from: identity.did,
       text: result.sweptText,
-      nonce: Number(result.nonce),
+      nonce: result.nonce,
       sig: result.sig,
     };
 
@@ -115,7 +202,7 @@ describe('Signing & Verification', () => {
       ts: '2024-01-01T00:00:00Z',
       from: identity.did,
       text: result.sweptText,
-      nonce: 99999, // Wrong nonce
+      nonce: '99999', // Wrong nonce
       sig: result.sig,
     };
 
@@ -132,7 +219,7 @@ describe('Signing & Verification', () => {
       ts: '2024-01-01T00:00:00Z',
       from: identity.did,
       text: 'different text', // Altered
-      nonce: Number(result.nonce),
+      nonce: result.nonce,
       sig: result.sig,
     };
 
@@ -150,7 +237,7 @@ describe('Signing & Verification', () => {
       ts: '2024-01-01T00:00:00Z',
       from: imposter.did, // Wrong DID
       text: result.sweptText,
-      nonce: Number(result.nonce),
+      nonce: result.nonce,
       sig: result.sig,
     };
 
@@ -166,7 +253,7 @@ describe('Signing & Verification', () => {
       ts: '2024-01-01T00:00:00Z',
       from: identity.did,
       text: 'hello',
-      nonce: 12345,
+      nonce: '12345',
       sig: 'not-a-valid-signature',
     };
 

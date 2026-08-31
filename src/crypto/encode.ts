@@ -111,3 +111,20 @@ export function utf8Encode(str: string): Uint8Array {
 export function utf8Decode(bytes: Uint8Array): string {
   return textDecoder.decode(bytes);
 }
+
+// ─── JSON Parsing ───────────────────────────────────────────────────────────
+
+/**
+ * Safely parse JSON containing Technocore protocol messages.
+ * Rewrites unquoted decimal `nonce` numbers into exact string values before JSON.parse
+ * so that 1–19 digit integers do not lose precision via IEEE-754 53-bit float limits.
+ *
+ * @param rawJson - Raw JSON string from the server or snapshot
+ * @returns Parsed object with preserved string nonces
+ */
+export function parseTechnocoreJson<T>(rawJson: string): T {
+  const safeJson = rawJson.replace(/"nonce"\s*:\s*([0-9]+)/g, '"nonce":"$1"');
+  return JSON.parse(safeJson) as T;
+}
+
+

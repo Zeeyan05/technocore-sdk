@@ -15,6 +15,7 @@ import { HttpTransport } from '../transport/http.js';
 import { Identity } from '../identity/index.js';
 import { validateDid } from '../crypto/did.js';
 import { sweep } from '../crypto/sweep.js';
+import { parseTechnocoreJson } from '../crypto/encode.js';
 import { streamRoom } from '../streaming/index.js';
 import type { StreamOptions, StreamItem } from '../streaming/index.js';
 import {
@@ -171,7 +172,7 @@ export class RoomsClient {
 
     let json: RoomReadResponse;
     try {
-      json = JSON.parse(res.body);
+      json = parseTechnocoreJson<RoomReadResponse>(res.body);
     } catch (err) {
       throw new TechnocoreProtocolError(
         `Failed to parse room response as JSON: ${err instanceof Error ? err.message : String(err)}`,
@@ -357,7 +358,7 @@ export class RoomsClient {
         const trimmed = line.trim();
         if (trimmed) {
           try {
-            messages.push(JSON.parse(trimmed) as TechnocoreMessage);
+            messages.push(parseTechnocoreJson<TechnocoreMessage>(trimmed));
           } catch {
             // Skip unparseable lines in snapshot
           }
@@ -456,7 +457,7 @@ export class RoomsClient {
 
   #parseRoomResult(body: string, endpoint: string): RoomReadResult {
     try {
-      const json: RoomReadResponse = JSON.parse(body);
+      const json: RoomReadResponse = parseTechnocoreJson<RoomReadResponse>(body);
       return {
         ...json,
         gapDetected: false,

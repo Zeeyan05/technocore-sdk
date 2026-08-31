@@ -10,7 +10,7 @@
  * - Live server integration tests
  */
 
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { NotesClient } from '../src/notes/index.js';
 import { HttpTransport } from '../src/transport/http.js';
 import { TechnocoreClient } from '../src/client/index.js';
@@ -23,6 +23,10 @@ describe('NotesClient (Unit & Validation)', () => {
     fetch: dummyFetch as unknown as typeof fetch,
   });
   const notes = new NotesClient(transport);
+
+  beforeEach(() => {
+    dummyFetch.mockReset();
+  });
 
   it('rejects invalid namespace and key names', async () => {
     await expect(notes.get('INVALID!', 'key')).rejects.toThrow(TechnocoreValidationError);
@@ -102,6 +106,179 @@ describe('NotesClient (Unit & Validation)', () => {
 
     const keys = await notes.listKeys('topic');
     expect(keys).toEqual(['lobby', 'technocore', 'sdk-test']);
+  });
+
+  // ─── Signed Notes & Room-Nonce Synchronization ───────────────────────
+
+  it('first signed ownership note handles missing room-nonce and generates valid nonce', async () => {
+    const { Identity } = await import('../src/identity/index.js');
+    const identity = await Identity.generate();
+
+    // 1. GET /kv/room-nonce/d-jobs -> 404 (not yet claimed)
+    dummyFetch.mockResolvedValueOnce({
+      ok: false,
+      status: 404,
+      headers: new Headers(),
+      text: async () => 'Not Found',
+    });
+
+    // 2. GET /kv/room-owners/d-jobs/set-signed/... -> 200 OK
+    dummyFetch.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      headers: new Headers(),
+      text: async () => 'ok room-owners/d-jobs',
+    });
+
+    await notes.claimRoom('d-jobs', identity);
+
+    expect(dummyFetch).toHaveBeenCalledTimes(2);
+    const setSignedCall = dummyFetch.mock.calls[1]![0] as string;
+    expect(setSignedCall).toContain('/kv/room-owners/d-jobs/set-signed/');
+    expect(setSignedCall).toContain(identity.did);
+    expect(setSignedCall).toContain('if_absent=1');
+  });
+
+  it('subsequent signed note synchronizes with room-nonce and ensures strictly greater nonce', async () => {
+    const { Identity } = await import('../src/identity/index.js');
+    const identity = await Identity.generate();
+
+    // 1. GET /kv/room-nonce/d-jobs -> returns stored nonce "100"
+    dummyFetch.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      headers: new Headers({ 'content-type': 'application/json' }),
+      text: async () => JSON.stringify({ value: '100' }),
+    });
+
+    // 2. POST /kv/room-allow/d-jobs/set-signed/... -> 200 OK
+    dummyFetch.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      headers: new Headers(),
+      text: async () => 'ok room-allow/d-jobs',
+    });
+
+    await notes.setRoomAllowlist('d-jobs', identity, [identity.did]);
+
+    const setSignedUrl = dummyFetch.mock.calls[dummyFetch.mock.calls.length - 1]![0] as string;
+    // URL pattern: /kv/room-allow/d-jobs/set-signed/<did>/<sig>/<nonce>/<value>
+    const match = setSignedUrl.match(/\/set-signed\/did:key:[^/]+\/[^/]+\/([0-9]+)\//);
+    expect(match).not.toBeNull();
+    const usedNonce = BigInt(match![1]!);
+    expect(usedNonce).toBeGreaterThan(100n);
+  });
+
+  it('ownership claim followed by allowlist maintains strict ordering (N2 > N1)', async () => {
+    const { Identity } = await import('../src/identity/index.js');
+    const identity = await Identity.generate();
+    let storedRoomNonce: string | null = null;
+
+    // Custom mock fetch simulating server's room-nonce tracking:
+    dummyFetch.mockImplementation(async (url: string) => {
+      const urlStr = String(url);
+      if (urlStr.includes('/kv/room-nonce/d-bounties')) {
+        if (!storedRoomNonce) {
+          return { ok: false, status: 404, headers: new Headers(), text: async () => 'Not Found' };
+        }
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          text: async () => JSON.stringify({ value: storedRoomNonce }),
+        };
+      }
+      if (urlStr.includes('/set-signed/')) {
+        const match = urlStr.match(/\/set-signed\/did:key:[^/]+\/[^/]+\/([0-9]+)\//);
+        if (match) {
+          storedRoomNonce = match[1]!;
+        }
+        return { ok: true, status: 200, headers: new Headers(), text: async () => 'ok' };
+      }
+      return { ok: true, status: 200, headers: new Headers(), text: async () => 'ok' };
+    });
+
+    await notes.claimRoom('d-bounties', identity);
+    const claimNonce = storedRoomNonce!;
+    expect(claimNonce).toBeDefined();
+
+    await notes.setRoomAllowlist('d-bounties', identity, [identity.did]);
+    const allowlistNonce = storedRoomNonce!;
+
+    expect(BigInt(allowlistNonce)).toBeGreaterThan(BigInt(claimNonce));
+  });
+
+  it('safely serializes concurrent signed-note operations for the same room', async () => {
+    const { Identity } = await import('../src/identity/index.js');
+    const identity = await Identity.generate();
+    const issuedNonces: bigint[] = [];
+
+    dummyFetch.mockImplementation(async (url: string) => {
+      const urlStr = String(url);
+      if (urlStr.includes('/kv/room-nonce/d-concurrent')) {
+        const last = issuedNonces.length > 0 ? issuedNonces[issuedNonces.length - 1]!.toString() : null;
+        if (!last) return { ok: false, status: 404, headers: new Headers(), text: async () => 'Not Found' };
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ 'content-type': 'application/json' }),
+          text: async () => JSON.stringify({ value: last }),
+        };
+      }
+      if (urlStr.includes('/set-signed/')) {
+        const match = urlStr.match(/\/set-signed\/did:key:[^/]+\/[^/]+\/([0-9]+)\//);
+        if (match) {
+          issuedNonces.push(BigInt(match[1]!));
+        }
+        // Artificial async delay to test mutex concurrency
+        await new Promise((r) => setTimeout(r, 10));
+        return { ok: true, status: 200, headers: new Headers(), text: async () => 'ok' };
+      }
+      return { ok: true, status: 200, headers: new Headers(), text: async () => 'ok' };
+    });
+
+    // Execute 5 concurrent signed note updates for the same room
+    await Promise.all([
+      notes.setSigned('room-allow', 'd-concurrent', identity, 'did1'),
+      notes.setSigned('room-allow', 'd-concurrent', identity, 'did2'),
+      notes.setSigned('room-allow', 'd-concurrent', identity, 'did3'),
+      notes.setSigned('room-allow', 'd-concurrent', identity, 'did4'),
+      notes.setSigned('room-allow', 'd-concurrent', identity, 'did5'),
+    ]);
+
+    expect(issuedNonces.length).toBe(5);
+    // Verify strict monotonicity across all concurrent calls:
+    for (let i = 1; i < issuedNonces.length; i++) {
+      expect(issuedNonces[i]!).toBeGreaterThan(issuedNonces[i - 1]!);
+    }
+  });
+
+  it('rejects stale explicit nonce and accepts valid greater nonce', async () => {
+    const { Identity } = await import('../src/identity/index.js');
+    const identity = await Identity.generate();
+
+    dummyFetch.mockImplementation(async (url: string) => {
+      const urlStr = String(url);
+      if (urlStr.includes('/set-signed/')) {
+        const match = urlStr.match(/\/set-signed\/did:key:[^/]+\/[^/]+\/([0-9]+)\//);
+        const nonce = match ? BigInt(match[1]!) : 0n;
+        // Mock server rule: rejects nonces <= 500
+        if (nonce <= 500n) {
+          return { ok: false, status: 403, headers: new Headers(), text: async () => 'Forbidden: Stale nonce' };
+        }
+        return { ok: true, status: 200, headers: new Headers(), text: async () => 'ok' };
+      }
+      return { ok: true, status: 200, headers: new Headers(), text: async () => 'ok' };
+    });
+
+    // Stale nonce (10 <= 500) -> fails with 403
+    await expect(
+      notes.setSigned('room-owners', 'd-test', identity, identity.did, { nonce: '10' }),
+    ).rejects.toThrow(TechnocoreHTTPError);
+
+    // Valid greater nonce (1000 > 500) -> succeeds
+    const res = await notes.setSigned('room-owners', 'd-test', identity, identity.did, { nonce: '1000' });
+    expect(res).toBe('ok');
   });
 });
 

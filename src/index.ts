@@ -71,6 +71,7 @@ export {
   base58btcDecode,
   utf8Encode,
   utf8Decode,
+  parseTechnocoreJson,
 } from './crypto/encode.js';
 export { NonceManager } from './crypto/nonce.js';
 

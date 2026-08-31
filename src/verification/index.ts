@@ -27,7 +27,7 @@ export { verifyMessage, rawVerify };
 export async function verifyMessageParts(
   room: string,
   did: string,
-  nonce: string | number,
+  nonce: string | number | bigint,
   text: string,
   sig: string,
 ): Promise<VerificationResult> {
@@ -36,7 +36,7 @@ export async function verifyMessageParts(
     ts: '',
     from: did,
     text,
-    nonce: typeof nonce === 'number' ? nonce : parseInt(nonce, 10),
+    nonce: String(nonce),
     sig,
   };
   return verifyMessage(room, fakeMessage);

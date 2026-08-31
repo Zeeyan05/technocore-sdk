@@ -65,7 +65,7 @@ export interface TechnocoreMessage {
   readonly ts: string;
   readonly from: string;
   readonly text: string;
-  readonly nonce?: number;
+  readonly nonce?: string;
   readonly sig?: string;
 }
 
