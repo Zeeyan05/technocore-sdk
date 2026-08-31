@@ -103,10 +103,10 @@ export class Identity {
    */
   async signMessageWithNonce(
     room: string,
-    nonce: string,
+    nonce: string | bigint,
     text: string,
   ): Promise<SignResult> {
-    return signMessage(this.#seed, room, nonce, text);
+    return signMessage(this.#seed, room, String(nonce), text);
   }
 
   /**

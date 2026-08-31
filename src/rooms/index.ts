@@ -70,7 +70,7 @@ export interface SendSignedOptions {
   /**
    * Optional manual nonce. If omitted, identity's monotonic NonceManager generates one.
    */
-  nonce?: string | bigint | number;
+  nonce?: string | bigint;
   /**
    * HTTP transport method ('auto' | 'GET' | 'POST'). Default: 'auto'.
    */

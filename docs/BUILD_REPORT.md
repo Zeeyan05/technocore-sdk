@@ -14,6 +14,7 @@
 - **Problem**: JavaScript `Number` is an IEEE-754 64-bit double float with 53 bits of mantissa, which loses precision for integers above `9007199254740991` (~15–16 digits). Technocore nonces can be up to 19 decimal digits. Standard `JSON.parse` rounded low-order digits of 19-digit nonces, causing offline signature verification failures.
 - **Fix**:
   - Changed `TechnocoreMessage.nonce` in `src/types/index.ts` from `number` to `string`.
+  - Removed `number` from all public and manual nonce input types (`SendSignedOptions.nonce`, `SetSignedNoteOptions.nonce`, `verifyMessageParts`, `setLastNonce`, `signMessageWithNonce`), allowing strictly `string | bigint`.
   - Implemented `parseTechnocoreJson` in `src/crypto/encode.ts`, safely rewriting unquoted integer nonces into exact string representations before parsing.
   - Updated `RoomsClient.read()`, `RoomsClient.export()`, and `#parseRoomResult()` to use `parseTechnocoreJson`.
   - Updated `verifyMessageParts()` in `src/verification/index.ts` to preserve nonces as `String(nonce)` without `parseInt()`.

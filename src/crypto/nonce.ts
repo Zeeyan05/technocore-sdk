@@ -49,7 +49,7 @@ export class NonceManager {
    * @param room - The room name
    * @param nonce - The last known nonce value
    */
-  setLastNonce(did: string, room: string, nonce: bigint | number | string): void {
+  setLastNonce(did: string, room: string, nonce: string | bigint): void {
     const key = `${did}|${room}`;
     const n = typeof nonce === 'bigint' ? nonce : BigInt(nonce);
     const current = this.#lastNonce.get(key) ?? 0n;

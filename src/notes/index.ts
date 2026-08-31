@@ -51,7 +51,7 @@ export interface CasResult {
 
 export interface SetSignedNoteOptions {
   /** Manual nonce. If omitted, uses current timestamp or server room-nonce counter */
-  nonce?: string | bigint | number;
+  nonce?: string | bigint;
   /** Write only if absent (?if_absent=1) */
   ifAbsent?: boolean;
 }

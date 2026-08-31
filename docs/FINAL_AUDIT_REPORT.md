@@ -30,6 +30,7 @@
 - **Issue**: Technocore nonces can contain up to 19 decimal digits. When parsed via default `JSON.parse()`, V8 converts large numbers into IEEE-754 64-bit floats, discarding low-order digits for integers $> 9007199254740991$.
 - **Remediation**:
   - `TechnocoreMessage.nonce` defined as `string`.
+  - Removed `number` from all public and manual nonce input types (`SendSignedOptions.nonce`, `SetSignedNoteOptions.nonce`, `verifyMessageParts`, `setLastNonce`, `signMessageWithNonce`), allowing only `string | bigint`.
   - Added `parseTechnocoreJson<T>()` in `src/crypto/encode.ts` to rewrite unquoted integer nonces to strings before parsing.
   - Used `parseTechnocoreJson` in `RoomsClient.read()`, `RoomsClient.export()`, and `#parseRoomResult()`.
   - Updated `verifyMessageParts()` to convert nonces via `String(nonce)` without `parseInt()`.

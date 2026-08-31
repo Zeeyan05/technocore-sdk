@@ -27,7 +27,7 @@ export { verifyMessage, rawVerify };
 export async function verifyMessageParts(
   room: string,
   did: string,
-  nonce: string | number | bigint,
+  nonce: string | bigint,
   text: string,
   sig: string,
 ): Promise<VerificationResult> {

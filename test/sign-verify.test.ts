@@ -151,6 +151,25 @@ describe('Signing & Verification', () => {
     expect(verification.signatureValid).toBe(false);
   });
 
+  it('supports bigint nonces across signing and verifyMessageParts', async () => {
+    const { verifyMessageParts } = await import('../src/verification/index.js');
+    const identity = await Identity.generate();
+    const bigintNonce = 9223372036854775807n;
+    const result = await identity.signMessageWithNonce('lobby', bigintNonce, 'bigint nonce payload');
+
+    expect(result.nonce).toBe('9223372036854775807');
+
+    const verification = await verifyMessageParts(
+      'lobby',
+      identity.did,
+      bigintNonce,
+      result.sweptText,
+      result.sig,
+    );
+    expect(verification.valid).toBe(true);
+    expect(verification.signatureValid).toBe(true);
+  });
+
   // ─── Signature format ───────────────────────────────────────────────
 
   it('produces 86-character base64url signature', async () => {
@@ -268,7 +287,7 @@ describe('Signing & Verification', () => {
       ts: '2024-01-01T00:00:00Z',
       from: 'not-a-did',
       text: 'hello',
-      nonce: 12345,
+      nonce: '12345',
       sig: 'A'.repeat(85) + 'A',
     };
 
@@ -285,7 +304,7 @@ describe('Signing & Verification', () => {
       ts: '2024-01-01T00:00:00Z',
       from: identity.did,
       text: 'hello',
-      nonce: 12345,
+      nonce: '12345',
       // sig is undefined
     };
 

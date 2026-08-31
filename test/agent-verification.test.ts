@@ -58,8 +58,8 @@ describe('Standalone Verification API', () => {
     const sig2 = await id2.signMessage('lobby', 'msg 2');
 
     const messages = [
-      { seq: 1, ts: '', from: id1.did, text: sig1.sweptText, nonce: Number(sig1.nonce), sig: sig1.sig },
-      { seq: 2, ts: '', from: id2.did, text: sig2.sweptText, nonce: Number(sig2.nonce), sig: sig2.sig },
+      { seq: 1, ts: '', from: id1.did, text: sig1.sweptText, nonce: sig1.nonce, sig: sig1.sig },
+      { seq: 2, ts: '', from: id2.did, text: sig2.sweptText, nonce: sig2.nonce, sig: sig2.sig },
     ];
 
     const results = await batchVerifyMessages('lobby', messages);

@@ -92,10 +92,10 @@ describe('NonceManager', () => {
     expect(next).toBeGreaterThan(9999999999999n);
   });
 
-  it('supports string, number, and bigint nonce values', () => {
+  it('supports string and bigint nonce values', () => {
     const nm = new NonceManager();
     nm.setLastNonce('did:key:test', 'room1', '12345');
-    nm.setLastNonce('did:key:test', 'room2', 67890);
+    nm.setLastNonce('did:key:test', 'room2', 67890n);
     nm.setLastNonce('did:key:test', 'room3', 11111n);
     expect(nm.getLastNonce('did:key:test', 'room1')).toBe(12345n);
     expect(nm.getLastNonce('did:key:test', 'room2')).toBe(67890n);
