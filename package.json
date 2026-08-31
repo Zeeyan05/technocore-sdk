@@ -32,7 +32,7 @@
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
-    "url": "https://github.com/Exo-Tech/technocore-sdk"
+    "url": "https://github.com/Zeeyan05/technocore-sdk"
   },
   "engines": {
     "node": ">=18.0.0"
